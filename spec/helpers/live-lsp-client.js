@@ -1,12 +1,14 @@
 const { serverContext } = require("./server-resolver");
 const childProcess = require("child_process");
+const { createRequire } = require("node:module");
 const path = require("path");
 const { pathToFileURL } = require("url");
-const {
-  createMessageConnection,
-  StreamMessageReader,
-  StreamMessageWriter,
-} = require("vscode-jsonrpc/node");
+
+const requireIde = createRequire(
+  path.join(lumine.packages.resolvePackagePath("ide"), "package.json"),
+);
+const { createMessageConnection, StreamMessageReader, StreamMessageWriter } =
+  requireIde("vscode-jsonrpc/node");
 
 const TIMEOUT_MS = 10000;
 
