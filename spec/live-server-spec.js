@@ -1,23 +1,8 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const main = require("../lib/main");
-const { findOnPath } = require("./helpers/server-resolver");
+const { findOnPath, registerAdapter } = require("./helpers/server-resolver");
 const { LiveLspClient, fileUri, positionParams } = require("./helpers/live-lsp-client");
-
-const registerAdapter = () => {
-  let adapter;
-  const disposable = main.consumeIde({
-    registerAdapter(registered) {
-      adapter = registered;
-      return { dispose() {} };
-    },
-    getSessions: () => [],
-    restart: async () => {},
-    installServer: async () => {},
-  });
-  return { adapter, disposable };
-};
 
 // Marksman is a third-party binary rather than an npm dependency, so it is on
 // PATH only where something put it there. This package's integration CI installs

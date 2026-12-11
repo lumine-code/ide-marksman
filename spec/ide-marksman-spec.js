@@ -1,6 +1,12 @@
-const { serverContext } = require("./helpers/server-resolver");
-const main = require("../lib/main");
-const { assetFor, managedServer, resolveServer } = require("../lib/server");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const {
+  registerAdapter,
+  resolveAdapterServer,
+  serverContext,
+} = require("./helpers/server-resolver");
+const { assetFor, managedServer } = require("../lib/server");
 
 const FEATURES = [
   "diagnostics",
@@ -15,30 +21,7 @@ const FEATURES = [
   "semanticTokens",
 ];
 
-const registerAdapter = (overrides = {}) => {
-  let adapter;
-  const service = {
-    registerAdapter(registered) {
-      adapter = registered;
-      return { dispose() {} };
-    },
-    getSessions: () => [],
-    restart: async () => {},
-    installServer: async () => {},
-    ...overrides,
-  };
-  const disposable = main.consumeIde(service);
-  return { adapter, disposable, service };
-};
-
 describe("ide-marksman server resolution", () => {
-  it("launches a configured executable with the server subcommand", async () => {
-    expect(await resolveServer(serverContext(), process.execPath)).toEqual({
-      command: process.execPath,
-      args: ["server"],
-    });
-  });
-
   it("maps every official release target exactly", () => {
     expect(assetFor({ platform: "win32", arch: "x64" })).toBe("marksman.exe");
     expect(assetFor({ platform: "darwin", arch: "x64" })).toBe("marksman-macos");
@@ -61,10 +44,12 @@ describe("ide-marksman server resolution", () => {
 describe("ide-marksman adapter", () => {
   let adapter;
   let disposable;
+  let reportMissingServer;
 
   beforeEach(async () => {
     await lumine.packages.activatePackage("ide-marksman");
-    ({ adapter, disposable } = registerAdapter());
+    reportMissingServer = jasmine.createSpy("reportMissingServer");
+    ({ adapter, disposable } = registerAdapter({ reportMissingServer }));
   });
 
   afterEach(async () => {
@@ -78,12 +63,14 @@ describe("ide-marksman adapter", () => {
     expect(adapter.grammarScopes).toEqual(["source.gfm"]);
     expect(adapter.languageId).toBe("markdown");
     expect(adapter.sessionScope).toBe("project-root");
-    expect(adapter.restartKeyPaths).toEqual(["ide-marksman.serverPath"]);
-    expect(adapter.managedServer).toBe(managedServer);
+    expect(adapter.stdioServer.configuredPathKey).toBe("ide-marksman.serverPath");
+    expect(adapter.stdioServer.executableNames).toEqual(["marksman"]);
+    expect(adapter.managedServer).toBe(require("../lib/server").managedServer);
   });
 
   it("adds the project working directory and stdio transport", async () => {
-    const launch = await adapter.resolveServer(
+    const launch = await resolveAdapterServer(
+      adapter,
       serverContext({
         rootPath: __dirname,
         managedServer: { binaryPath: process.execPath, version: "test" },
@@ -96,28 +83,33 @@ describe("ide-marksman adapter", () => {
       cwd: __dirname,
       transport: "stdio",
     });
+    expect(reportMissingServer).not.toHaveBeenCalled();
   });
 
-  it("asks the hub to report a missing executable rather than notifying itself", async () => {
-    // The wording, the once-per-window dedupe, the Install button and the
-    // Never Ask Again opt-out all live in ide, so what this package owes
-    // is the call and the reason — not a notification of its own.
-    const originalPath = process.env.PATH;
-    const reportMissingServer = jasmine.createSpy("reportMissingServer");
-    disposable.dispose();
-    ({ adapter, disposable } = registerAdapter({ reportMissingServer }));
+  it("finds the native executable on the project's relative PATH", async () => {
+    const rootPath = fs.mkdtempSync(path.join(os.tmpdir(), "marksman-path-"));
+    const command = path.join(rootPath, process.platform === "win32" ? "marksman.exe" : "marksman");
+    fs.writeFileSync(command, "", { mode: 0o755 });
     try {
-      process.env.PATH = "";
-      expect(
-        await adapter.resolveServer(serverContext({ rootPath: __dirname, managedServer: null })),
-      ).toBeNull();
-      expect(reportMissingServer).toHaveBeenCalledTimes(1);
-      const [adapterId, options] = reportMissingServer.calls.mostRecent().args;
-      expect(adapterId).toBe("ide-marksman");
-      expect(options.description).toContain("marksman");
+      const launch = await resolveAdapterServer(
+        adapter,
+        serverContext({ rootPath, env: { PATH: "." } }),
+      );
+      expect(launch).toEqual({ command, args: ["server"], cwd: rootPath, transport: "stdio" });
+      expect(reportMissingServer).not.toHaveBeenCalled();
     } finally {
-      process.env.PATH = originalPath;
+      fs.unlinkSync(command);
+      fs.rmdirSync(rootPath);
     }
+  });
+
+  it("asks the IDE to report a missing executable with the installation guidance", async () => {
+    const launch = await resolveAdapterServer(adapter, serverContext({ env: { PATH: "" } }));
+    expect(launch).toBeNull();
+    expect(reportMissingServer).toHaveBeenCalledOnceWith("ide-marksman", {
+      description:
+        "Install [Marksman](https://github.com/artempyanykh/marksman) and make sure it is on your PATH, or set its location in the ide-marksman settings. The editor can also fetch it for you.",
+    });
   });
 
   it("declares the setting the opt-out writes to", () => {
