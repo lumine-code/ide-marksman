@@ -4,18 +4,13 @@ const path = require("path");
 const { findOnPath, registerAdapter } = require("./helpers/server-resolver");
 const { LiveLspClient, fileUri, positionParams } = require("./helpers/live-lsp-client");
 
-// Marksman is a third-party binary rather than an npm dependency, so it is on
-// PATH only where something put it there. This package's integration CI installs
-// it and runs everything below for real; a fleet sweep without the third-party
-// binary does not register the live-only suite.
-const serverPath = process.env.MARKSMAN_PATH || findOnPath("marksman");
-const liveSuite = serverPath ? describe : () => {};
-
-liveSuite("ide-marksman official server", () => {
+describe("ide-marksman official server", () => {
+  let serverPath;
   let adapter, client, disposable, rootPath, indexSource, indexUri, targetUri;
   let originalTimeout;
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    serverPath = process.env.MARKSMAN_PATH || (await findOnPath("marksman"));
     originalTimeout = jasmine.DEFAULT_TIMEOUT_INTERVAL;
     jasmine.DEFAULT_TIMEOUT_INTERVAL = 30000;
   });
@@ -25,6 +20,7 @@ liveSuite("ide-marksman official server", () => {
   });
 
   beforeEach(async () => {
+    if (!serverPath) pending("marksman is unavailable");
     jasmine.useRealClock();
     await lumine.packages.activatePackage("ide-marksman");
     lumine.config.set("ide-marksman.serverPath", serverPath);
@@ -41,6 +37,7 @@ liveSuite("ide-marksman official server", () => {
   });
 
   afterEach(async () => {
+    if (!serverPath) return;
     await client.stop();
     disposable.dispose();
     lumine.config.unset("ide-marksman.serverPath");
