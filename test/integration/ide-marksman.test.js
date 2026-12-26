@@ -109,18 +109,15 @@ describe("ide-marksman adapter", () => {
   it("asks the IDE to report a missing executable with the installation guidance", async () => {
     const launch = await resolveAdapterServer(adapter, serverContext({ env: { PATH: "" } }));
     assert.equal(launch, null);
-    assert.deepEqual(
-      reportMissingServer.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(reportMissingServer), [
       [
-        [
-          "ide-marksman",
-          {
-            description:
-              "Install [Marksman](https://github.com/artempyanykh/marksman) and make sure it is on your PATH, or set its location in the ide-marksman settings. The editor can also fetch it for you.",
-          },
-        ],
+        "ide-marksman",
+        {
+          description:
+            "Install [Marksman](https://github.com/artempyanykh/marksman) and make sure it is on your PATH, or set its location in the ide-marksman settings. The editor can also fetch it for you.",
+        },
       ],
-    );
+    ]);
   });
 
   it("declares the setting the opt-out writes to", () => {
